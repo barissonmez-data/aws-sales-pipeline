@@ -5,37 +5,39 @@ products = [1,2,3,4,5,6]
 sales = []
 
 for order_id in range(1,21):
-    product_id = (random.choice(products))
+    product_id = random.choice(products)
     quantity = random.choice(range(1,6))
     dict_s = {'product_id': product_id, 'order_id': order_id, 'quantity': quantity}
     sales.append(dict_s)
 
+# test rows: order_id > 20 so they never collide with the loop
 
+# error: order_id is missing (null check)
+missing_order_id = {'product_id':1, 'order_id':None, 'quantity':3}
+# conflicting duplicate: same order_id + product_id, different quantity -> both rejected
+conflicting_dup_a = {'product_id':2, 'order_id':21, 'quantity':5}
+conflicting_dup_b = {'product_id':2, 'order_id':21, 'quantity':6}
+# error: negative quantity
+negative_quantity = {'product_id':1, 'order_id':23, 'quantity':-1}
+# error: quantity 0, a sale can't have 0 items (this is sales data, not stock)
+zero_quantity = {'product_id':3, 'order_id':29, 'quantity':0}
+# error: product_id not in catalog (catalog is 1-6)
+unknown_product = {'product_id':30, 'order_id':28, 'quantity':3}
+# valid: same order, two different products -> both accepted (false positive test)
+same_order_item_a = {'product_id':2, 'order_id':39, 'quantity':2}
+same_order_item_b = {'product_id':3, 'order_id':39, 'quantity':5}
+# exact duplicate: all values identical -> keep one, drop the other
+exact_dup_a = {'product_id':5, 'order_id':37, 'quantity':5}
+exact_dup_b = {'product_id':5, 'order_id':37, 'quantity':5}
 
-product_without_orderid =  {'product_id': 1, 'order_id': None,'quantity': 3}
-duplicated_product = {'product_id':2, 'order_id':21,'quantity':5} 
-duplicated_product2 = {'product_id':2 , 'order_id':21,'quantity':6}
-product_quantity_error =  {'product_id':1 ,'order_id':23, 'quantity':-1}
+adding_all = [missing_order_id, conflicting_dup_a, conflicting_dup_b,
+              negative_quantity, zero_quantity, unknown_product,
+              same_order_item_a, same_order_item_b, exact_dup_a, exact_dup_b]
 
+sales.extend(adding_all)
 
-sales.append(product_without_orderid)
-sales.append(duplicated_product)
-sales.append(duplicated_product2)
-sales.append(product_quantity_error)
 with open('sales.csv','w',newline='') as csvfile:
-  
-
-     field_names = ['product_id','order_id','quantity']
-     writer = csv.DictWriter(csvfile,fieldnames=field_names)
-     writer.writeheader()
-     writer.writerows(sales)
-
-
-
-
-
-
-
-
-
-
+    field_names = ['product_id','order_id','quantity']
+    writer = csv.DictWriter(csvfile,fieldnames=field_names)
+    writer.writeheader()
+    writer.writerows(sales)
