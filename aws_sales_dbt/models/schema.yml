@@ -1,0 +1,12 @@
+models:
+  - name: sales_summary
+    columns:
+      - name: urun
+        data_tests:
+          - not_null
+      - name: gun
+        data_tests:
+          - not_null
+      - name: toplam
+        data_tests:
+          - not_null

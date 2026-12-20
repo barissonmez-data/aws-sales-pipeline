@@ -1,1 +1,3 @@
 sales.csv
+.venv/
+__pycache__/

@@ -1,0 +1,4 @@
+sources:
+  - name: aws_product_p          # dış kutu (schema)
+    tables:
+      - name: product_aws_procesed      # iç kutu (tablo)

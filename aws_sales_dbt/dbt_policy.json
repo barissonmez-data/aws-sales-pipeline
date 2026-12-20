@@ -1,0 +1,68 @@
+{
+	"Version": "2012-10-17",
+	"Statement": [
+		{
+			"Effect": "Allow",
+			"Action": ["s3:ListBucket", "s3:GetBucketLocation"],
+			"Resource": ["arn:aws:s3:::aws-sales-project-data-eng"]
+		},
+		{
+			"Effect": "Allow",
+			"Action": ["s3:GetObject"],
+			"Resource": [
+				"arn:aws:s3:::aws-sales-project-data-eng/processed/*",
+				"arn:aws:s3:::aws-sales-project-data-eng/sales_query/*",
+				"arn:aws:s3:::aws-sales-project-data-eng/dbt_tables/*"
+			]
+		},
+		{
+			"Effect": "Allow",
+			"Action": ["s3:PutObject"],
+			"Resource": [
+				"arn:aws:s3:::aws-sales-project-data-eng/sales_query/*",
+				"arn:aws:s3:::aws-sales-project-data-eng/dbt_tables/*"
+			]
+		},
+		{
+			"Effect": "Allow",
+			"Action": ["s3:DeleteObject"],
+			"Resource": ["arn:aws:s3:::aws-sales-project-data-eng/dbt_tables/*"]
+		},
+		{
+			"Effect": "Allow",
+			"Action": [
+				"athena:StartQueryExecution",
+				"athena:GetQueryExecution",
+				"athena:GetQueryResults",
+				"athena:StopQueryExecution",
+				"athena:GetWorkGroup"
+			],
+			"Resource": ["arn:aws:athena:eu-north-1:878670310761:workgroup/primary"]
+		},
+		{
+			"Effect": "Allow",
+			"Action": [
+				"glue:GetDatabase",
+				"glue:GetDatabases",
+				"glue:GetTable",
+				"glue:GetTables",
+				"glue:GetPartitions",
+				"glue:GetTableVersions",
+				"glue:CreateTable",
+				"glue:UpdateTable",
+				"glue:DeleteTable",
+				"glue:DeleteTableVersion"
+			],
+			"Resource": [
+				"arn:aws:glue:eu-north-1:878670310761:catalog",
+				"arn:aws:glue:eu-north-1:878670310761:database/aws_product_p",
+				"arn:aws:glue:eu-north-1:878670310761:table/aws_product_p/*"
+			]
+		},
+		{
+			"Effect": "Allow",
+			"Action": ["glue:GetDatabase"],
+			"Resource": ["arn:aws:glue:eu-north-1:878670310761:database/default"]
+		}
+	]
+}
