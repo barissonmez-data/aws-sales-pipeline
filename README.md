@@ -1,0 +1,72 @@
+# AWS Sales Pipeline
+
+A shop owner wants to see how many units of each product were sold on each day.
+The raw sales file cannot be trusted directly: it contains null values, duplicates,
+conflicting rows, invalid quantities and products outside the catalog.
+This pipeline cleans the file and builds a daily sales summary.
+
+## Architecture
+
+```
+CSV -> S3 raw/ -> AWS Glue (PySpark) -> S3 processed/ -> Athena -> dbt (sales_summary)
+                                     -> S3 rejected/  (with reject_reason)
+```
+
+## Data quality
+
+| Reject reason | Rule | Rows |
+|---|---|---|
+| null_value | order_id or product_id is null | 1 |
+| invalid_quantity | quantity is null or <= 0 | 2 |
+| out_of_catalog | product_id is not in the catalog | 1 |
+| conflict | same order and product, different values | 2 |
+| exact_duplicate | identical row, one is kept | 1 |
+
+Row counts match: 30 raw = 23 processed + 7 rejected (checked manually).
+
+## Design decisions
+
+- **Raw data is never changed by the pipeline.** If a rule turns out to be wrong,
+  the job can be fixed and run again from raw.
+- **Bad rows are rejected, not deleted.** The reason is stored, so they can be checked later.
+- **Conflicts: both rows are rejected.** There is no way to know which quantity is correct.
+  Exact duplicates carry no such risk, so one is kept.
+- **The summary is a view.** The data is small and the view is always up to date.
+  With large data or frequent reads I would switch to a table.
+
+## Athena
+
+Two external tables point to the S3 folders: `product_aws_procesed` (processed/)
+and `reject_table` (rejected/). They are created once with DDL. Athena stores no data,
+it reads the Parquet files directly from S3.
+
+## dbt
+
+- `sales_summary`: one row per product and day
+- 5 tests: `not_null` on 3 columns, positive totals, unique product + day
+
+Example output:
+
+| urun (product) | gun (day) | toplam (units) | sayi (rows) |
+|---|---|---|---|
+| 2 | 2026-12-17 | 5 | 2 |
+| 2 | 2026-12-18 | 6 | 3 |
+| 3 | 2026-12-17 | 8 | 3 |
+| 3 | 2026-12-18 | 9 | 3 |
+
+## How to run
+
+1. `python uret_csv.py`
+2. Upload `sales.csv` to `raw/`
+3. Start the Glue job `sales_job`
+4. `dbt run --select sales_summary`
+5. `dbt test --select sales_summary`
+
+## Limitations and next steps
+
+- Steps are started by hand. Next: Airflow
+- Each new file overwrites the previous one in raw, so there is no history
+- No alert when a step fails
+- No dashboard on top of the summary
+
+The data is synthetic, with errors added on purpose to test the reject rules.
