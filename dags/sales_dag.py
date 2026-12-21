@@ -1,6 +1,6 @@
 # AMAÇ: Airflow dört adımı her gün sırayla başlatır, bir adım patlarsa durur, sonrakiler çalışmaz.
 # 1. Glue: temizle
-# 2. Athena: processed dolu mu
+# 2. Athena: processed dolu mu, raw = processed + rejected mi
 # 3. dbt run: özetle
 # 4. dbt test: doğrula
 
@@ -40,26 +40,23 @@ with DAG(
     )
 
     @task
-    def check_processed():
+    def validate_glue_output():
         athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
         processed_sayim = athena_hook.get_first(
             "select count(*) from aws_product_p.product_aws_procesed"
         )
-
-        rejected_sayim = athena_hook.get_first('select count(*) from aws_product_p.reject_table'
-    
+        rejected_sayim = athena_hook.get_first(
+            "select count(*) from aws_product_p.reject_table"
         )
-
-        raw_sayim = athena_hook.get_first('select count(*) from aws_product_p.raw_sales')
+        raw_sayim = athena_hook.get_first(
+            "select count(*) from aws_product_p.raw_sales"
+        )
 
         if processed_sayim[0] == 0:
             raise ValueError("processed is empty")
 
         if processed_sayim[0] + rejected_sayim[0] != raw_sayim[0]:
-              raise ValueError('some data lost raw is not equal addition of rejected and processed ')
-
-
-    # 2. durum (sonra): raw != processed + rejected ise dur
+            raise ValueError("some data lost: raw is not equal to processed + rejected")
 
     run_dbt = BashOperator(
         task_id="run_dbt",
@@ -75,4 +72,4 @@ with DAG(
         append_env=True,
     )
 
-    run_glue_job >> check_processed() >> run_dbt >> test_dbt
+    run_glue_job >> validate_glue_output() >> run_dbt >> test_dbt
