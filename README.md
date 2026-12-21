@@ -8,6 +8,8 @@ This pipeline cleans the file and builds a daily sales summary.
 ## Architecture
 
 ```
+Airflow (daily): run_glue_job -> validate_glue_output -> run_dbt -> test_dbt
+
 CSV -> S3 raw/ -> AWS Glue (PySpark) -> S3 processed/ -> Athena -> dbt (sales_summary)
                                      -> S3 rejected/  (with reject_reason)
 ```
@@ -22,7 +24,7 @@ CSV -> S3 raw/ -> AWS Glue (PySpark) -> S3 processed/ -> Athena -> dbt (sales_su
 | conflict | same order and product, different values | 2 |
 | exact_duplicate | identical row, one is kept | 1 |
 
-Row counts match: 30 raw = 23 processed + 7 rejected (checked manually).
+Row counts match: 30 raw = 23 processed + 7 rejected (checked on every run by Airflow).
 
 ## Design decisions
 
@@ -34,11 +36,22 @@ Row counts match: 30 raw = 23 processed + 7 rejected (checked manually).
 - **The summary is a view.** The data is small and the view is always up to date.
   With large data or frequent reads I would switch to a table.
 
+## Airflow
+
+Airflow starts the four steps in order every day. If one step fails, the next ones do not start.
+
+- **Wait for Glue.** The check must run after the Glue job finishes, otherwise it reads yesterday's data.
+- **validate_glue_output** stops the pipeline before dbt if:
+  - processed is empty
+  - raw != processed + rejected (rows were lost or added in Glue)
+- dbt tests check the summary table. This check is earlier: it checks the Glue step itself.
+- AWS keys are not in the code. They are stored in an Airflow connection.
+
 ## Athena
 
-Two external tables point to the S3 folders: `product_aws_procesed` (processed/)
-and `reject_table` (rejected/). They are created once with DDL. Athena stores no data,
-it reads the Parquet files directly from S3.
+Three external tables point to the S3 folders: `raw_sales` (raw/), `product_aws_procesed`
+(processed/) and `reject_table` (rejected/). They are created once with DDL. Athena stores
+no data, it reads the files directly from S3.
 
 ## dbt
 
@@ -58,13 +71,10 @@ Example output:
 
 1. `python uret_csv.py`
 2. Upload `sales.csv` to `raw/`
-3. Start the Glue job `sales_job`
-4. `dbt run --select sales_summary`
-5. `dbt test --select sales_summary`
+3. Trigger the Airflow DAG `sales_pipeline`
 
 ## Limitations and next steps
 
-- Steps are started by hand. Next: Airflow
 - Each new file overwrites the previous one in raw, so there is no history
 - No alert when a step fails
 - No dashboard on top of the summary
