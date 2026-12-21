@@ -67,6 +67,15 @@ Example output:
 | 3 | 2026-12-17 | 8 | 3 |
 | 3 | 2026-12-18 | 9 | 3 |
 
+## Setup
+
+- AWS region: `eu-north-1`
+- S3 bucket: `aws-sales-project-data-eng` (`raw/`, `processed/`, `rejected/`, `sales_query/`, `dbt_tables/`)
+- Glue job: `sales_job` (script: `sales_job.py`)
+- Athena database: `aws_product_p`
+- Airflow connections: `aws_default` (IAM user keys), `athena_default` (region, `s3_staging_dir`, workgroup)
+- dbt: installed in a separate venv inside the Airflow container, profile in `dags/dbt_profiles/`
+
 ## How to run
 
 1. `python uret_csv.py`
