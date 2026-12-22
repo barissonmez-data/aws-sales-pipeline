@@ -47,6 +47,10 @@ Airflow starts the four steps in order every day. If one step fails, the next on
 - dbt tests check the summary table. This check is earlier: it checks the Glue step itself.
 - AWS keys are not in the code. They are stored in an Airflow connection.
 
+A normal run, all four steps succeed:
+
+![Successful DAG run](docs/dag_success.png)
+
 ### Failure test: empty input file
 
 I replaced the raw CSV with a file that only had a header row and triggered the DAG.
@@ -56,6 +60,8 @@ I replaced the raw CSV with a file that only had a header row and triggered the 
 | run_glue_job | Success, an empty file is not an error for Glue |
 | validate_glue_output | Failed: `ValueError: processed is empty` |
 | run_dbt, test_dbt | Upstream Failed, they never started |
+
+![DAG run with an empty file](docs/dag_empty_file.png)
 
 The row count check alone would pass here (0 = 0 + 0), so the empty table is checked separately.
 
@@ -70,7 +76,7 @@ no data, it reads the files directly from S3.
 - `sales_summary`: one row per product and day
 - 5 tests: `not_null` on 3 columns, positive totals, unique product + day
 
-Example output:
+Example output (part of one run, quantities are random so totals change with a new file):
 
 | urun (product) | gun (day) | toplam (units) | sayi (rows) |
 |---|---|---|---|
@@ -91,7 +97,7 @@ Example output:
 ## How to run
 
 1. `python uret_csv.py`
-2. Upload `sales.csv` to `raw/` and `products.csv` (the catalog) to `reference/`
+2. Upload `sales.csv` to `raw/` and `products.csv` (the catalog, already in this repo) to `reference/`
 3. Trigger the Airflow DAG `sales_pipeline`
 
 ## Limitations and next steps
