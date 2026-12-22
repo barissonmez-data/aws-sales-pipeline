@@ -47,6 +47,18 @@ Airflow starts the four steps in order every day. If one step fails, the next on
 - dbt tests check the summary table. This check is earlier: it checks the Glue step itself.
 - AWS keys are not in the code. They are stored in an Airflow connection.
 
+### Failure test: empty input file
+
+I replaced the raw CSV with a file that only had a header row and triggered the DAG.
+
+| Step | Result |
+|---|---|
+| run_glue_job | Success, an empty file is not an error for Glue |
+| validate_glue_output | Failed: `ValueError: processed is empty` |
+| run_dbt, test_dbt | Upstream Failed, they never started |
+
+The row count check alone would pass here (0 = 0 + 0), so the empty table is checked separately.
+
 ## Athena
 
 Three external tables point to the S3 folders: `raw_sales` (raw/), `product_aws_procesed`
@@ -70,7 +82,7 @@ Example output:
 ## Setup
 
 - AWS region: `eu-north-1`
-- S3 bucket: `aws-sales-project-data-eng` (`raw/`, `processed/`, `rejected/`, `sales_query/`, `dbt_tables/`)
+- S3 bucket: `aws-sales-project-data-eng` (`raw/`, `reference/`, `processed/`, `rejected/`, `sales_query/`, `dbt_tables/`)
 - Glue job: `sales_job` (script: `sales_job.py`)
 - Athena database: `aws_product_p`
 - Airflow connections: `aws_default` (IAM user keys), `athena_default` (region, `s3_staging_dir`, workgroup)
@@ -79,12 +91,14 @@ Example output:
 ## How to run
 
 1. `python uret_csv.py`
-2. Upload `sales.csv` to `raw/`
+2. Upload `sales.csv` to `raw/` and `products.csv` (the catalog) to `reference/`
 3. Trigger the Airflow DAG `sales_pipeline`
 
 ## Limitations and next steps
 
 - Each new file overwrites the previous one in raw, so there is no history
+- If the input is empty, the pipeline stops, but the summary view still shows no rows,
+  because Glue has already overwritten processed/
 - No alert when a step fails
 - No dashboard on top of the summary
 
