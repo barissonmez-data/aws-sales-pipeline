@@ -16,21 +16,38 @@ CSV -> S3 raw/ -> AWS Glue (PySpark) -> S3 processed/ -> Athena -> dbt (sales_su
 
 ## Data quality
 
-| Reject reason | Rule | Rows |
+| Reject reason | Rule | Rows with this reason |
 |---|---|---|
-| null_value | order_id or product_id is null | 1 |
-| invalid_quantity | quantity is null or <= 0 | 2 |
-| out_of_catalog | product_id is not in the catalog | 1 |
+| null_value | order_id or product_id is null | 2 |
+| invalid_quantity | quantity is null or less than 1 | 5 |
+| out_of_catalog | product_id is not in the catalog | 3 |
 | conflict | same order and product, different values | 2 |
-| exact_duplicate | identical row, one is kept | 1 |
+| exact_duplicate | identical row, one is kept | 4 |
 
-Row counts match: 30 raw = 23 processed + 7 rejected (checked on every run by Airflow).
+Row counts match: 37 raw = 24 processed + 13 rejected. Airflow makes the same check on every run.
+
+A row can break more than one rule. It is still one row in the rejected table, with all
+reasons joined, for example `invalid_quantity and out_of_catalog`. That is why the table
+above adds up to 16 reasons, but only 13 rows are rejected.
+
+### Counting bugs fixed
+
+| Test case | Before | After |
+|---|---|---|
+| Same row 3 times | 1 of 2 extra copies rejected, one sale counted twice | both extra copies rejected |
+| One row breaks two rules | rejected twice | rejected once, two reasons |
+| product_id is empty | rejected twice | rejected once, two reasons |
+
+The first bug kept the total correct (25 + 8 = 33), so the row count check could not see it.
+With the other two, 37 raw rows became 40.
 
 ## Design decisions
 
 - **Raw data is never changed by the pipeline.** If a rule turns out to be wrong,
   the job can be fixed and run again from raw.
 - **Bad rows are rejected, not deleted.** The reason is stored, so they can be checked later.
+- **Every raw row gets a copy number.** Identical rows get 1, 2, 3. Number 1 is kept, the rest are
+  rejected. The number also shows whether two reasons belong to the same row or to two copies.
 - **Conflicts: both rows are rejected.** There is no way to know which quantity is correct.
   Exact duplicates carry no such risk, so one is kept.
 - **The summary is a view.** The data is small and the view is always up to date.

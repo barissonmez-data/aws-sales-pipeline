@@ -34,10 +34,23 @@ if __name__ == '__main__':
     # exact duplicate: all values identical -> keep one, drop the other
     exact_dup_a = {'product_id':5, 'order_id':37, 'quantity':5, 'order_date':dates[1]}
     exact_dup_b = {'product_id':5, 'order_id':37, 'quantity':5, 'order_date':dates[1]}
+    # exact duplicate x3: one valid sale, two copies -> keep one, reject two
+    triple_dup_a = {'product_id':5, 'order_id':40, 'quantity':2, 'order_date':dates[1]}
+    triple_dup_b = {'product_id':5, 'order_id':40, 'quantity':2, 'order_date':dates[1]}
+    triple_dup_c = {'product_id':5, 'order_id':40, 'quantity':2, 'order_date':dates[1]}
+    # one row breaks two rules (not in catalog + negative quantity) -> must be counted once
+    two_errors = {'product_id':12, 'order_id':30, 'quantity':-1, 'order_date':dates[1]}
+    # error: product_id is missing -> must be counted once
+    missing_product_id = {'product_id':None, 'order_id':41, 'quantity':3, 'order_date':dates[1]}
+    # two identical rows, both with a bad quantity -> both rejected, each counted once
+    bad_dup_a = {'product_id':3, 'order_id':60, 'quantity':-1, 'order_date':dates[1]}
+    bad_dup_b = {'product_id':3, 'order_id':60, 'quantity':-1, 'order_date':dates[1]}
 
     adding_all = [missing_order_id, conflicting_dup_a, conflicting_dup_b,
                   negative_quantity, zero_quantity, unknown_product,
-                  same_order_item_a, same_order_item_b, exact_dup_a, exact_dup_b]
+                  same_order_item_a, same_order_item_b, exact_dup_a, exact_dup_b,
+                  triple_dup_a, triple_dup_b, triple_dup_c,
+                  two_errors, missing_product_id, bad_dup_a, bad_dup_b]
 
     sales.extend(adding_all)
 
