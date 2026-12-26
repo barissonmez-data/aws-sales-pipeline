@@ -8,7 +8,7 @@ This pipeline cleans the file and builds a daily sales summary.
 ## Architecture
 
 ```
-Airflow (daily): run_glue_job -> validate_glue_output -> run_dbt -> test_dbt
+Airflow (daily): run_glue_job -> update_partitions -> validate_glue_output -> run_dbt -> test_dbt
 
 CSV -> S3 raw/ -> AWS Glue (PySpark) -> S3 processed/ -> Athena -> dbt (sales_summary)
                                      -> S3 rejected/  (with reject_reason)
@@ -50,21 +50,26 @@ With the other two, 37 raw rows became 40.
   rejected. The number also shows whether two reasons belong to the same row or to two copies.
 - **Conflicts: both rows are rejected.** There is no way to know which quantity is correct.
   Exact duplicates carry no such risk, so one is kept.
+- **Processed and rejected data are partitioned by `order_date`.** Glue overwrites only the days
+  that are in the new file (dynamic partition overwrite). Older days stay as they are.
 - **The summary is a view.** The data is small and the view is always up to date.
   With large data or frequent reads I would switch to a table.
 
 ## Airflow
 
-Airflow starts the four steps in order every day. If one step fails, the next ones do not start.
+Airflow starts the five steps in order every day. If one step fails, the next ones do not start.
 
 - **Wait for Glue.** The check must run after the Glue job finishes, otherwise it reads yesterday's data.
-- **validate_glue_output** stops the pipeline before dbt if:
+- **update_partitions** runs `MSCK REPAIR TABLE` on the processed and rejected tables.
+  Without it, Athena does not see the folder of a new day.
+- **validate_glue_output** counts only the days that are in the new file, so older days cannot
+  hide a problem. It stops the pipeline before dbt if:
   - processed is empty
   - raw != processed + rejected (rows were lost or added in Glue)
 - dbt tests check the summary table. This check is earlier: it checks the Glue step itself.
 - AWS keys are not in the code. They are stored in an Airflow connection.
 
-A normal run, all four steps succeed:
+A normal run, all five steps succeed:
 
 ![Successful DAG run](docs/dag_success.png)
 
@@ -75,6 +80,7 @@ I replaced the raw CSV with a file that only had a header row and triggered the 
 | Step | Result |
 |---|---|
 | run_glue_job | Success, an empty file is not an error for Glue |
+| update_partitions | Success, there is no new day to add |
 | validate_glue_output | Failed: `ValueError: processed is empty` |
 | run_dbt, test_dbt | Upstream Failed, they never started |
 
@@ -82,11 +88,25 @@ I replaced the raw CSV with a file that only had a header row and triggered the 
 
 The row count check alone would pass here (0 = 0 + 0), so the empty table is checked separately.
 
+### Report protection: history survives an empty file
+
+The first version overwrote all of processed/ on every run. With an empty file the pipeline
+stopped, but the shop owner still saw an empty report, because Glue had already deleted the old data.
+
+| Empty file arrives | Before | Now |
+|---|---|---|
+| Pipeline stops before dbt | yes | yes |
+| Rows behind the report | 0 | 24, all previous days |
+
+After I restored the valid file, all five steps succeeded and the report still had 24 rows,
+so running the same file again does not create duplicates.
+
 ## Athena
 
 Three external tables point to the S3 folders: `raw_sales` (raw/), `product_aws_procesed`
 (processed/) and `reject_table` (rejected/). They are created once with DDL. Athena stores
-no data, it reads the files directly from S3.
+no data, it reads the files directly from S3. `product_aws_procesed` and `reject_table` are
+partitioned by `order_date`.
 
 ## dbt
 
@@ -119,9 +139,7 @@ Example output (part of one run, quantities are random so totals change with a n
 
 ## Limitations and next steps
 
-- Each new file overwrites the previous one in raw, so there is no history
-- If the input is empty, the pipeline stops, but the summary view still shows no rows,
-  because Glue has already overwritten processed/
+- Each new file overwrites the previous one in raw, so raw keeps no history (processed and rejected do)
 - No alert when a step fails
 - No dashboard on top of the summary
 

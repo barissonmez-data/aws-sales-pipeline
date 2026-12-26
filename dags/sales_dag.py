@@ -1,8 +1,9 @@
-# AMAÇ: Airflow dört adımı her gün sırayla başlatır, bir adım patlarsa durur, sonrakiler çalışmaz.
+# AMAÇ: Airflow beş adımı her gün sırayla başlatır, bir adım patlarsa durur, sonrakiler çalışmaz.
 # 1. Glue: temizle
-# 2. Athena: processed dolu mu, raw = processed + rejected mi
-# 3. dbt run: özetle
-# 4. dbt test: doğrula
+# 2. Athena: yeni günleri listeye ekle
+# 3. Athena: gelen günler için processed dolu mu, raw = processed + rejected mi
+# 4. dbt run: özetle
+# 5. dbt test: doğrula
 
 from datetime import datetime
 from airflow import DAG
@@ -40,13 +41,22 @@ with DAG(
     )
 
     @task
+    def update_partitions():
+        athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
+        athena_hook.run("msck repair table aws_product_p.product_aws_procesed")
+        athena_hook.run("msck repair table aws_product_p.reject_table")
+
+    @task
     def validate_glue_output():
         athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
+        # sadece raw_sales'taki günler sayılır, eski günler karışmaz
         processed_sayim = athena_hook.get_first(
             "select count(*) from aws_product_p.product_aws_procesed"
+            " where order_date in (select date(order_date) from aws_product_p.raw_sales)"
         )
         rejected_sayim = athena_hook.get_first(
             "select count(*) from aws_product_p.reject_table"
+            " where order_date in (select date(order_date) from aws_product_p.raw_sales)"
         )
         raw_sayim = athena_hook.get_first(
             "select count(*) from aws_product_p.raw_sales"
@@ -72,4 +82,4 @@ with DAG(
         append_env=True,
     )
 
-    run_glue_job >> validate_glue_output() >> run_dbt >> test_dbt
+    run_glue_job >> update_partitions() >> validate_glue_output() >> run_dbt >> test_dbt

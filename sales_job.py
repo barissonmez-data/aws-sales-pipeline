@@ -12,6 +12,12 @@ spark = glueContext.spark_session
 job = Job(glueContext)
 job.init(args['JOB_NAME'], args)
 
+
+mode = 'dynamic'
+
+
+
+
 # 1. satislari oku
 sales_path = 's3://aws-sales-project-data-eng/raw/sales.csv'
 sales_df = spark.read.csv(sales_path, header=True, inferSchema=True)
@@ -61,7 +67,7 @@ processed_table = numbered_df.exceptAll(rejected_rows.select(row_cols)).select(s
 
 processed_table.printSchema()
 # 7. S3'e yaz
-processed_table.write.mode('overwrite').format('parquet').save('s3://aws-sales-project-data-eng/processed/')
-rejected_table.write.mode('overwrite').format('parquet').save('s3://aws-sales-project-data-eng/rejected/')
+processed_table.write.mode('overwrite').option('partitionOverwriteMode','dynamic').partitionBy('order_date').format('parquet').save('s3://aws-sales-project-data-eng/processed/')
+rejected_table.write.mode('overwrite').option('partitionOverwriteMode','dynamic').partitionBy('order_date').format('parquet').save('s3://aws-sales-project-data-eng/rejected/')
 
 job.commit()
