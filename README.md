@@ -103,9 +103,9 @@ so running the same file again does not create duplicates.
 
 ## Athena
 
-Three external tables point to the S3 folders: `raw_sales` (raw/), `product_aws_procesed`
+Three external tables point to the S3 folders: `raw_sales` (raw/), `processed_sales`
 (processed/) and `reject_table` (rejected/). They are created once with DDL. Athena stores
-no data, it reads the files directly from S3. `product_aws_procesed` and `reject_table` are
+no data, it reads the files directly from S3. `processed_sales` and `reject_table` are
 partitioned by `order_date`.
 
 ## dbt

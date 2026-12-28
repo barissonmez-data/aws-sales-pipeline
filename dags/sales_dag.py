@@ -43,7 +43,7 @@ with DAG(
     @task
     def update_partitions():
         athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
-        athena_hook.run("msck repair table aws_product_p.product_aws_procesed")
+        athena_hook.run("msck repair table aws_product_p.processed_sales")
         athena_hook.run("msck repair table aws_product_p.reject_table")
 
     @task
@@ -51,7 +51,7 @@ with DAG(
         athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
         # sadece raw_sales'taki günler sayılır, eski günler karışmaz
         processed_sayim = athena_hook.get_first(
-            "select count(*) from aws_product_p.product_aws_procesed"
+            "select count(*) from aws_product_p.processed_sales"
             " where order_date in (select date(order_date) from aws_product_p.raw_sales)"
         )
         rejected_sayim = athena_hook.get_first(
