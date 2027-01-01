@@ -61,9 +61,10 @@ With the other two, 37 raw rows became 40.
 Airflow starts the five steps in order every day. If one step fails, the next ones do not start.
 
 - **Wait for Glue.** The check must run after the Glue job finishes, otherwise it reads yesterday's data.
-- **update_partitions** runs `MSCK REPAIR TABLE` on the processed and rejected tables.
+- **update_partitions** runs `MSCK REPAIR TABLE` on the raw, processed and rejected tables.
   Without it, Athena does not see the folder of a new day.
 - **validate_glue_output** counts only the days that exist in raw. It stops the pipeline before dbt if:
+  - today's raw file has no rows
   - processed is empty
   - raw != processed + rejected (rows were lost or added in Glue)
 - dbt tests check the summary table. This check is earlier: it checks the Glue step itself.
@@ -75,7 +76,7 @@ A normal run, all five steps succeed:
 
 ### Failure test: empty input file
 
-I replaced the raw CSV with a file that only had a header row and triggered the DAG.
+First version, with a single raw file. I replaced the raw CSV with a file that only had a header row and triggered the DAG.
 
 | Step | Result |
 |---|---|
@@ -87,6 +88,21 @@ I replaced the raw CSV with a file that only had a header row and triggered the 
 ![DAG run with an empty file](docs/dag_empty_file.png)
 
 The row count check alone would pass here (0 = 0 + 0), so the empty table is checked separately.
+
+### Empty file after backfill
+
+After backfill, raw keeps the files of all days. An empty file then adds nothing to the total
+(38 + 0 = 38), so the two older checks still passed and nobody would notice it.
+
+The check now also counts the rows that arrived on the run date (`ingest_date`). Blank lines are not counted.
+
+| Run date | Rows that arrived | Result |
+|---|---|---|
+| 2026-12-30 | 1 | passed |
+| 2027-01-02 (header only) | 0 | Failed: `ValueError: raw file for 2027-01-02 has no rows` |
+
+The test also showed that `MSCK REPAIR TABLE` can succeed without adding a new day when the IAM user
+has no permission for that table. I check the result with `SHOW PARTITIONS`, not only the task status.
 
 ### Report protection: history survives an empty file
 
@@ -124,7 +140,7 @@ Running it twice gives the same result.
 Three external tables point to the S3 folders: `raw_sales` (raw/), `processed_sales`
 (processed/) and `reject_table` (rejected/). They are created once with DDL. Athena stores
 no data, it reads the files directly from S3. `processed_sales` and `reject_table` are
-partitioned by `order_date`.
+partitioned by `order_date`, `raw_sales` by `ingest_date`.
 
 ## dbt
 

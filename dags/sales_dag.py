@@ -46,9 +46,11 @@ with DAG(
         athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
         athena_hook.run("msck repair table aws_product_p.processed_sales")
         athena_hook.run("msck repair table aws_product_p.reject_table")
+        athena_hook.run("msck repair table aws_product_p.raw_sales")
+
 
     @task
-    def validate_glue_output():
+    def validate_glue_output(ds=None):
         athena_hook = AthenaSQLHook(aws_conn_id="aws_default")
         # sadece raw_sales'taki günler sayılır, eski günler karışmaz
         processed_sayim = athena_hook.get_first(
@@ -59,11 +61,25 @@ with DAG(
             "select count(*) from aws_product_p.reject_table"
             " where order_date in (select date(order_date) from aws_product_p.raw_sales)"
         )
+
+
+        current_sayim  = athena_hook.get_first(
+            f"select count(*) from aws_product_p.raw_sales"
+            f" where ingest_date = date '{ds}'"
+            " and (product_id is not null or order_date is not null"
+            " or quantity is not null or order_id is not null)"
+        )
+
+        if current_sayim[0] == 0:
+            raise ValueError(f"raw file for {ds} has no rows")
+
         raw_sayim = athena_hook.get_first(
             "select count(*) from aws_product_p.raw_sales"
             " where product_id is not null or order_date is not null"
             " or quantity is not null or order_id is not null"
         )
+
+        
     
 
         if processed_sayim[0] == 0:
