@@ -5,32 +5,45 @@ from awsglue.job import Job
 from pyspark.context import SparkContext
 from pyspark.sql.functions import col, lit, row_number, collect_list, concat_ws, sort_array
 from pyspark.sql.window import Window
+from datetime import date
 
-args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+args = getResolvedOptions(sys.argv, ['JOB_NAME', 'process_date'])
+
 glueContext = GlueContext(SparkContext.getOrCreate())
 spark = glueContext.spark_session
 job = Job(glueContext)
 job.init(args['JOB_NAME'], args)
 
 
-mode = 'dynamic'
+def parse_date(process_date):
+    try:
+        parsed_date = date.fromisoformat(process_date)
+    except ValueError as error:
+        raise ValueError(error)
+    return parsed_date
 
 
-
+target_date = parse_date(args['process_date'])
 
 # 1. satislari oku
-sales_path = 's3://aws-sales-project-data-eng/raw/sales.csv'
-sales_df = spark.read.csv(sales_path, header=True, inferSchema=True)
+sales_path = 's3://aws-sales-project-data-eng/raw/ingest_date=*/sales.csv'
+sales_df = spark.read.csv(sales_path, header=True, inferSchema=True,ignoreLeadingWhiteSpace=True, ignoreTrailingWhiteSpace=True)
+sales_df = sales_df.withColumn('order_date', col('order_date').cast('date'))
+ingest_path = f's3://aws-sales-project-data-eng/raw/ingest_date={target_date}/sales.csv'
+ingest_df =  spark.read.csv(ingest_path , header=True , inferSchema=True,ignoreLeadingWhiteSpace=True, ignoreTrailingWhiteSpace=True)
+ingest_df = ingest_df.withColumn('order_date', col('order_date').cast('date'))
+sales_days_df = ingest_df.select('order_date').dropDuplicates()
 
 # 2. katalogu oku
 catalog_path = 's3://aws-sales-project-data-eng/reference/products.csv'
-catalog_df = spark.read.csv(catalog_path, header=True, inferSchema=True)
+catalog_df = spark.read.csv(catalog_path, header=True, inferSchema=True,ignoreLeadingWhiteSpace=True, ignoreTrailingWhiteSpace=True)
 
 # 3. numara ver: ayni satirin kacinci kopyasi
+daily_sales_df = sales_days_df.join(sales_df, on='order_date', how='inner')
 sale_cols = ['product_id', 'order_id', 'quantity', 'order_date']
 row_cols = sale_cols + ['no']
 w = Window.partitionBy(sale_cols).orderBy('order_id')
-numbered_df = sales_df.withColumn('no', row_number().over(w))
+numbered_df = daily_sales_df.withColumn('no', row_number().over(w))
 
 # 4. sebepleri bul: her kural takilan satiri ve sebebini verir
 # katalog disi
@@ -63,7 +76,7 @@ rejected_rows = all_reasons.groupBy(row_cols).agg(
 
 # 6. karar: sebebi olan rejected, sebebi olmayan processed
 rejected_table = rejected_rows.select(sale_cols + ['reject_reason'])
-processed_table = numbered_df.exceptAll(rejected_rows.select(row_cols)).select(sale_cols)
+processed_table = numbered_df.select(row_cols).exceptAll(rejected_rows.select(row_cols)).select(sale_cols)
 
 processed_table.printSchema()
 # 7. S3'e yaz

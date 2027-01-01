@@ -24,7 +24,8 @@ CSV -> S3 raw/ -> AWS Glue (PySpark) -> S3 processed/ -> Athena -> dbt (sales_su
 | conflict | same order and product, different values | 2 |
 | exact_duplicate | identical row, one is kept | 4 |
 
-Row counts match: 37 raw = 24 processed + 13 rejected. Airflow makes the same check on every run.
+Row counts match: 38 raw = 25 processed + 13 rejected. Airflow makes the same check on every run.
+Completely empty lines in the CSV are not counted.
 
 A row can break more than one rule. It is still one row in the rejected table, with all
 reasons joined, for example `invalid_quantity and out_of_catalog`. That is why the table
@@ -62,8 +63,7 @@ Airflow starts the five steps in order every day. If one step fails, the next on
 - **Wait for Glue.** The check must run after the Glue job finishes, otherwise it reads yesterday's data.
 - **update_partitions** runs `MSCK REPAIR TABLE` on the processed and rejected tables.
   Without it, Athena does not see the folder of a new day.
-- **validate_glue_output** counts only the days that are in the new file, so older days cannot
-  hide a problem. It stops the pipeline before dbt if:
+- **validate_glue_output** counts only the days that exist in raw. It stops the pipeline before dbt if:
   - processed is empty
   - raw != processed + rejected (rows were lost or added in Glue)
 - dbt tests check the summary table. This check is earlier: it checks the Glue step itself.
@@ -101,6 +101,24 @@ stopped, but the shop owner still saw an empty report, because Glue had already 
 After I restored the valid file, all five steps succeeded and the report still had 24 rows,
 so running the same file again does not create duplicates.
 
+## Backfill: late-arriving sales
+
+**Problem:** Some sales arrive days after they happened. A sale from 17 December arrived in a file
+on 30 December, so the 17 December report was incomplete (11 rows instead of 12).
+
+**Solution:** Raw data is the source of truth. Files are stored by arrival day
+(`raw/ingest_date=YYYY-MM-DD/`), processed data by sales day (`order_date`). Airflow sends the
+arrival day to the Glue job. The job finds the sales days inside that file and rebuilds only those days.
+
+**Safeguard:** Writing only the new row with `overwrite` would delete the existing 11 rows.
+The job therefore reads the affected days from all raw files and writes old and new rows together.
+Running it twice gives the same result.
+
+| Sales day | Before | After |
+|---|---|---|
+| 2026-12-17 | 11 rows | 12 rows |
+| 2026-12-18 | 13 rows | 13 rows |
+
 ## Athena
 
 Three external tables point to the S3 folders: `raw_sales` (raw/), `processed_sales`
@@ -134,12 +152,11 @@ Example output (part of one run, quantities are random so totals change with a n
 ## How to run
 
 1. `python uret_csv.py`
-2. Upload `sales.csv` to `raw/` and `products.csv` (the catalog, already in this repo) to `reference/`
-3. Trigger the Airflow DAG `sales_pipeline`
+2. Upload `sales.csv` to `raw/ingest_date=YYYY-MM-DD/` (the arrival day) and `products.csv` (the catalog, already in this repo) to `reference/`
+3. Trigger the Airflow DAG `sales_pipeline` for the same date
 
 ## Limitations and next steps
 
-- Each new file overwrites the previous one in raw, so raw keeps no history (processed and rejected do)
 - No alert when a step fails
 - No dashboard on top of the summary
 

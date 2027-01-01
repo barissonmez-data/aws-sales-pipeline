@@ -38,6 +38,7 @@ with DAG(
         job_name="sales_job",
         region_name="eu-north-1",
         wait_for_completion=True,
+        script_args={'--process_date':'{{ds}}'}
     )
 
     @task
@@ -60,7 +61,10 @@ with DAG(
         )
         raw_sayim = athena_hook.get_first(
             "select count(*) from aws_product_p.raw_sales"
+            " where product_id is not null or order_date is not null"
+            " or quantity is not null or order_id is not null"
         )
+    
 
         if processed_sayim[0] == 0:
             raise ValueError("processed is empty")
